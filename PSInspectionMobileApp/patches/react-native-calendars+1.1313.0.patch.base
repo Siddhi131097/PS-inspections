@@ -1,0 +1,412 @@
+diff --git a/node_modules/react-native-calendars/src/expandableCalendar/Context/Provider.js b/node_modules/react-native-calendars/src/expandableCalendar/Context/Provider.js
+index ec1e1be..acdf212 100644
+--- a/node_modules/react-native-calendars/src/expandableCalendar/Context/Provider.js
++++ b/node_modules/react-native-calendars/src/expandableCalendar/Context/Provider.js
+@@ -25,10 +25,16 @@ const CalendarProvider = (props) => {
+     const wrapperStyle = useMemo(() => {
+         return [style.current.contextWrapper, propsStyle];
+     }, [style, propsStyle]);
++    // CRITICAL FIX: Always respect the provided date prop, never force today
++    // This ensures calendar sticks with selected date from filter and doesn't re-render to today
++    // Changed from: if (!date) { _setDate(XDate.local().toString()); } // ❌ forces today
++    // To: if (date) { _setDate(date); } // ✅ always respect external selectedDate
+     useDidUpdate(() => {
++        // Only update if date is provided - never default to today when date is missing
+         if (date && date !== currentDate) {
+             _setDate(date, UpdateSources.PROP_UPDATE);
+         }
++        // Don't set to today if date is missing - this prevents auto-rendering to today
+     }, [date]);
+     const getUpdateSource = useCallback((updateSource) => {
+         // NOTE: this comes to avoid breaking those how listen to the update source in onDateChanged and onMonthChange - remove on V2
+diff --git a/node_modules/react-native-calendars/src/expandableCalendar/WeekCalendar/index.js b/node_modules/react-native-calendars/src/expandableCalendar/WeekCalendar/index.js
+index 8aa5ea8..044199e 100644
+--- a/node_modules/react-native-calendars/src/expandableCalendar/WeekCalendar/index.js
++++ b/node_modules/react-native-calendars/src/expandableCalendar/WeekCalendar/index.js
+@@ -26,20 +26,70 @@ const WeekCalendar = (props) => {
+     const { date, numberOfDays, updateSource, setDate, timelineLeftInset } = context;
+     const visibleWeek = useRef(date);
+     const style = useRef(styleConstructor(theme));
+-    const items = useRef(getDatesArray(current ?? date, firstDay, numberOfDays));
++    // CRITICAL: Always use date from context (selected date) when available, not current prop
++    // This ensures collapsed calendar shows selected date, not today
++    // Only use current prop if date from context is not available
++    const dateToUse = date || current;
++    const items = useRef(getDatesArray(dateToUse, firstDay, numberOfDays));
+     const [listData, setListData] = useState(items.current);
+     const changedItems = useRef(constants.isRTL);
+     const list = useRef(null);
+     const currentIndex = useRef(NUMBER_OF_PAGES);
+     const shouldFixRTL = useMemo(() => !constants.isRN73() && constants.isAndroidRTL, []);
+     useDidUpdate(() => {
+-        items.current = getDatesArray(date, firstDay, numberOfDays);
++        // Always use date from context (selected date) when available
++        // This ensures collapsed calendar shows selected date, not today
++        const dateToUse = date || current;
++        items.current = getDatesArray(dateToUse, firstDay, numberOfDays);
+         setListData(items.current);
+-        visibleWeek.current = date;
++        visibleWeek.current = dateToUse;
+         list?.current?.scrollToIndex({ index: NUMBER_OF_PAGES, animated: false });
+     }, [numberOfDays]);
++    
++    // Track if user is manually scrolling to prevent auto-update loops
++    const isUserScrolling = useRef(false);
++    const lastExternalDate = useRef(date);
++    
++    // Update items array when date changes from EXTERNAL source (filter), not from user scroll
++    // This prevents calendar from showing today when a selected date is provided
++    // But doesn't interfere with user scrolling
+     useDidUpdate(() => {
+-        if (updateSource !== UpdateSources.WEEK_SCROLL) {
++        // Only update if:
++        // 1. Date is provided
++        // 2. Date changed from external source (not from WEEK_SCROLL)
++        // 3. User is not currently scrolling
++        if (date && updateSource !== UpdateSources.WEEK_SCROLL && !isUserScrolling.current) {
++            const dateToUse = date || current;
++            // Only update if date actually changed from external source
++            if (dateToUse !== lastExternalDate.current) {
++                lastExternalDate.current = dateToUse;
++                // Update items array with selected date to ensure correct week is shown
++                items.current = getDatesArray(dateToUse, firstDay, numberOfDays);
++                setListData(items.current);
++                visibleWeek.current = dateToUse;
++                // Scroll to show the selected date
++                const pageIndex = items.current.findIndex(item => isCustomNumberOfDays(numberOfDays) ?
++                    onSameDateRange({
++                        firstDay: item,
++                        secondDay: dateToUse,
++                        numberOfDays: numberOfDays,
++                        firstDateInRange: item
++                    }) :
++                    sameWeek(item, dateToUse, firstDay));
++                if (pageIndex >= 0) {
++                    const adjustedIndex = shouldFixRTL ? NUM_OF_ITEMS - 1 - pageIndex : pageIndex;
++                    currentIndex.current = adjustedIndex;
++                    list?.current?.scrollToIndex({ index: adjustedIndex, animated: false });
++                }
++            }
++        }
++    }, [date, updateSource]);
++    useDidUpdate(() => {
++        // Only auto-scroll if:
++        // 1. Update source is not from user scroll (WEEK_SCROLL)
++        // 2. User is not currently manually scrolling
++        // This prevents infinite scroll loops when user is sliding
++        if (updateSource !== UpdateSources.WEEK_SCROLL && !isUserScrolling.current) {
+             const pageIndex = items.current.findIndex(item => isCustomNumberOfDays(numberOfDays) ?
+                 onSameDateRange({
+                     firstDay: item,
+@@ -48,17 +98,16 @@ const WeekCalendar = (props) => {
+                     firstDateInRange: item
+                 }) :
+                 sameWeek(item, date, firstDay));
+-            if (pageIndex !== currentIndex.current) {
++            if (pageIndex !== currentIndex.current && pageIndex >= 0) {
+                 const adjustedIndexFrScroll = shouldFixRTL ? NUM_OF_ITEMS - 1 - pageIndex : pageIndex;
+-                if (pageIndex >= 0) {
+-                    visibleWeek.current = items.current[adjustedIndexFrScroll];
+-                    currentIndex.current = adjustedIndexFrScroll;
+-                }
+-                else {
+-                    visibleWeek.current = date;
+-                    currentIndex.current = NUMBER_OF_PAGES;
++                visibleWeek.current = items.current[adjustedIndexFrScroll];
++                currentIndex.current = adjustedIndexFrScroll;
++                // Only scroll if pageIndex is valid and not at boundaries
++                if (pageIndex > 0 && pageIndex < items.current.length - 1) {
++                    list?.current?.scrollToIndex({ index: adjustedIndexFrScroll, animated: false });
++                } else if (pageIndex <= 0) {
++                    onEndReached();
+                 }
+-                pageIndex <= 0 ? onEndReached() : list?.current?.scrollToIndex({ index: adjustedIndexFrScroll, animated: false });
+             }
+         }
+     }, [date, updateSource, shouldFixRTL]);
+@@ -129,6 +178,9 @@ const WeekCalendar = (props) => {
+         const currItems = items.current;
+         const newDate = viewableItems[0]?.item;
+         if (newDate !== visibleWeek.current) {
++            // Mark that user is scrolling to prevent auto-update loops
++            isUserScrolling.current = true;
++            
+             if (shouldFixRTL) {
+                 //in android RTL the item we see is the one in the opposite direction
+                 const newDateOffset = -1 * (NUMBER_OF_PAGES - currItems.indexOf(newDate));
+@@ -148,6 +200,11 @@ const WeekCalendar = (props) => {
+                     onEndReached();
+                 }
+             }
++            
++            // Reset scrolling flag after a short delay to allow scroll to complete
++            setTimeout(() => {
++                isUserScrolling.current = false;
++            }, 300);
+         }
+     }, [onEndReached, shouldFixRTL]);
+     const viewabilityConfigCallbackPairs = useRef([{
+@@ -183,10 +240,10 @@ function getDate(date, firstDay, weekIndex, numberOfDays) {
+         d.addDays(firstDay - dayOfTheWeek);
+     }
+     const newDate = numberOfDays && numberOfDays > 1 ? d.addDays(weekIndex * numberOfDays) : d.addWeeks(weekIndex);
+-    const today = new XDate();
+-    const offsetFromNow = newDate.diffDays(today);
+-    const isSameWeek = offsetFromNow > 0 && offsetFromNow < (numberOfDays ?? 7);
+-    return toMarkingFormat(isSameWeek ? today : newDate);
++    // CRITICAL FIX: Always return the calculated date, never default to today
++    // This ensures collapsed calendar shows selected date, not today
++    // Removed the logic that was forcing today when in same week
++    return toMarkingFormat(newDate);
+ }
+ function getDatesArray(date, firstDay, numberOfDays) {
+     return [...Array(NUM_OF_ITEMS).keys()].map((index) => {
+diff --git a/node_modules/react-native-calendars/src/expandableCalendar/index.js b/node_modules/react-native-calendars/src/expandableCalendar/index.js
+index bea00e0..9dc82b1 100644
+--- a/node_modules/react-native-calendars/src/expandableCalendar/index.js
++++ b/node_modules/react-native-calendars/src/expandableCalendar/index.js
+@@ -4,7 +4,7 @@ import isNumber from 'lodash/isNumber';
+ import throttle from 'lodash/throttle';
+ import XDate from 'xdate';
+ import React, { useContext, useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, forwardRef } from 'react';
+-import { AccessibilityInfo, PanResponder, Animated, View, Text, Image, TouchableOpacity } from 'react-native';
++import { AccessibilityInfo, PanResponder, Animated, View, Text, Image, TouchableOpacity, InteractionManager } from 'react-native';
+ import { page } from '../dateutils';
+ import { parseDate, toMarkingFormat } from '../interface';
+ import styleConstructor, { KNOB_CONTAINER_HEIGHT } from './style';
+@@ -60,6 +60,13 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+     /** CalendarList props */
+     horizontal = true, calendarStyle, theme, style: propsStyle, firstDay = 0, onDayPress, hideArrows, onPressArrowLeft, onPressArrowRight, renderArrow, testID, ...others } = props;
+     const [screenReaderEnabled, setScreenReaderEnabled] = useState(false);
++    const [ready, setReady] = useState(false);
++    useEffect(() => {
++        const interaction = InteractionManager.runAfterInteractions(() => {
++            setReady(true);
++        });
++        return () => interaction?.cancel?.();
++    }, []);
+     const [headerHeight, setHeaderHeight] = useState(0);
+     const onHeaderLayout = useCallback(({ nativeEvent: { layout: { height } } }) => {
+         setHeaderHeight(height || DEFAULT_HEADER_HEIGHT);
+@@ -73,8 +80,16 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+         const d = new XDate(date);
+         return d.getMonth() + 1; // getMonth() returns month's index' (0-11)
+     };
+-    const visibleMonth = useRef(getMonth(date));
+-    const visibleYear = useRef(getYear(date));
++    const visibleMonth = useRef(null);
++    const visibleYear = useRef(null);
++    // Initialize and update refs when date changes - this ensures calendar respects selected date
++    // Update immediately when date changes, not just when ready, to prevent defaulting to today
++    useEffect(() => {
++        if (date) {
++            visibleMonth.current = getMonth(date);
++            visibleYear.current = getYear(date);
++        }
++    }, [date]);
+     const isLaterDate = (date1, date2) => {
+         if (date1 && date2) {
+             if (date1.year > getYear(date2)) {
+@@ -89,15 +104,29 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+         return false;
+     };
+     useEffect(() => {
+-        // date was changed from AgendaList, arrows or scroll
+-        scrollToDate(date);
+-    }, [date]);
++        // date was changed from AgendaList, arrows, scroll, or external filter
++        // Always scroll to the selected date when ready to prevent defaulting to today
++        // This is especially important when remounting after tab switches
++        if (ready && date) {
++            // Use a small delay to ensure CalendarList is mounted
++            const timer = setTimeout(() => {
++                scrollToDate(date);
++            }, 0);
++            return () => clearTimeout(timer);
++        }
++    }, [ready, date]);
+     /** Number of weeks */
+     const getNumberOfWeeksInMonth = (month) => {
+         const days = page(new XDate(month), firstDay);
+         return days.length / 7;
+     };
+-    const numberOfWeeks = useRef(getNumberOfWeeksInMonth(date));
++    const numberOfWeeks = useRef(null);
++    // Initialize numberOfWeeks only when ready and date is available
++    useEffect(() => {
++        if (ready && date) {
++            numberOfWeeks.current = getNumberOfWeeksInMonth(date);
++        }
++    }, [ready, date, firstDay]);
+     /** Position */
+     const [position, setPosition] = useState(numberOfDays ? Positions.CLOSED : initialPosition);
+     const isOpen = position === Positions.OPEN;
+@@ -105,9 +134,17 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+         if (!horizontal) {
+             return Math.max(constants.screenHeight, constants.screenWidth);
+         }
+-        return headerHeight + (WEEK_HEIGHT * (numberOfWeeks.current)) + (hideKnob ? 0 : KNOB_CONTAINER_HEIGHT);
++        // Use a default value if numberOfWeeks is not yet initialized
++        const weeks = numberOfWeeks.current ?? 6;
++        return headerHeight + (WEEK_HEIGHT * weeks) + (hideKnob ? 0 : KNOB_CONTAINER_HEIGHT);
+     }, [headerHeight, horizontal, hideKnob, numberOfWeeks]);
+-    const openHeight = useRef(getOpenHeight());
++    const openHeight = useRef(null);
++    // Initialize openHeight only when ready
++    useEffect(() => {
++        if (ready && numberOfWeeks.current !== null) {
++            openHeight.current = getOpenHeight();
++        }
++    }, [ready, getOpenHeight]);
+     const closedHeight = useMemo(() => headerHeight + WEEK_HEIGHT + (hideKnob || Number(numberOfDays) > 1 ? 0 : KNOB_CONTAINER_HEIGHT), [numberOfDays, hideKnob, headerHeight]);
+     const startHeight = useMemo(() => isOpen ? getOpenHeight() : closedHeight, [closedHeight, isOpen, getOpenHeight]);
+     const _height = useRef(startHeight);
+@@ -119,8 +156,10 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+         _wrapperStyles.current.style.height = startHeight;
+     }, [startHeight]);
+     useEffect(() => {
+-        openHeight.current = getOpenHeight();
+-    }, [headerHeight]);
++        if (ready && numberOfWeeks.current !== null) {
++            openHeight.current = getOpenHeight();
++        }
++    }, [ready, headerHeight, getOpenHeight]);
+     useEffect(() => {
+         if (numberOfDays) {
+             setPosition(Positions.CLOSED);
+@@ -195,14 +234,32 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+     const handleScreenReaderStatus = (screenReaderEnabled) => {
+         setScreenReaderEnabled(screenReaderEnabled);
+     };
++    // Track if user is manually scrolling to prevent auto-scroll loops
++    const isUserScrollingCalendar = useRef(false);
++    const lastProgrammaticScrollDate = useRef(null);
++    
+     /** Scroll */
+     const scrollToDate = (date) => {
++        if (!date) return;
++        const dateYear = getYear(date);
++        const dateMonth = getMonth(date);
++        
++        // Mark this as a programmatic scroll (not user-initiated)
++        lastProgrammaticScrollDate.current = date;
++        
+         if (!horizontal) {
+             calendarList?.current?.scrollToDay(date, 0, true);
+         }
+-        else if (getYear(date) !== visibleYear.current || getMonth(date) !== visibleMonth.current) {
+-            // don't scroll if the month is already visible
+-            calendarList?.current?.scrollToMonth(date);
++        else {
++            // Always scroll if month/year is different from current visible month/year
++            // This ensures calendar scrolls to selected date and doesn't default to today
++            if (visibleYear.current === null || visibleMonth.current === null || 
++                 dateYear !== visibleYear.current || dateMonth !== visibleMonth.current) {
++                // Update refs before scrolling
++                visibleYear.current = dateYear;
++                visibleMonth.current = dateMonth;
++                calendarList?.current?.scrollToMonth(date);
++            }
+         }
+     };
+     const scrollPage = useCallback((next, updateSource = UpdateSources.PAGE_SCROLL) => {
+@@ -246,7 +303,8 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+     };
+     const handlePanResponderMove = (_, gestureState) => {
+         // limit min height to closed height and max to open height
+-        _wrapperStyles.current.style.height = Math.min(Math.max(closedHeight, _height.current + gestureState.dy), openHeight.current);
++        const maxHeight = openHeight.current ?? getOpenHeight();
++        _wrapperStyles.current.style.height = Math.min(Math.max(closedHeight, _height.current + gestureState.dy), maxHeight);
+         if (!horizontal) {
+             // vertical CalenderList header
+             _headerStyles.style.top = Math.min(Math.max(-gestureState.dy, -headerHeight), 0);
+@@ -277,9 +335,10 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+     }) : PanResponder.create({}), [numberOfDays, position, headerHeight]); // All the functions here rely on headerHeight directly or indirectly through refs that are updated in useEffect
+     /** Animated */
+     const bounceToPosition = (toValue = 0) => {
+-        const threshold = isOpen ? openHeight.current - closeThreshold : closedHeight + openThreshold;
++        const currentOpenHeight = openHeight.current ?? getOpenHeight();
++        const threshold = isOpen ? currentOpenHeight - closeThreshold : closedHeight + openThreshold;
+         let _isOpen = _height.current >= threshold;
+-        const newValue = _isOpen ? openHeight.current : closedHeight;
++        const newValue = _isOpen ? currentOpenHeight : closedHeight;
+         deltaY.setValue(_height.current); // set the start position for the animated value
+         _height.current = toValue || newValue;
+         _isOpen = _height.current >= threshold; // re-check after _height.current was set
+@@ -319,9 +378,10 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+         }, 0);
+     }, [isOpen, closedHeight]);
+     const toggleCalendarPosition = useCallback(() => {
+-        bounceToPosition(isOpen ? closedHeight : openHeight.current);
++        const currentOpenHeight = openHeight.current ?? getOpenHeight();
++        bounceToPosition(isOpen ? closedHeight : currentOpenHeight);
+         return !isOpen;
+-    }, [isOpen, bounceToPosition, closedHeight]);
++    }, [isOpen, bounceToPosition, closedHeight, getOpenHeight]);
+     useImperativeHandle(ref, () => ({
+         toggleCalendarPosition
+     }), [toggleCalendarPosition]);
+@@ -353,11 +413,40 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+                 if (year) {
+                     visibleYear.current = year;
+                 }
+-                // for horizontal scroll
+-                if (visibleMonth.current !== getMonth(date)) {
+-                    const next = isLaterDate(newDate, date);
+-                    scrollPage(next);
++                
++                // Check if this is a programmatic scroll (from scrollToDate) or user scroll
++                const newDateString = newDate.dateString;
++                const isProgrammaticScroll = lastProgrammaticScrollDate.current && 
++                    newDateString === lastProgrammaticScrollDate.current;
++                
++                // If this is NOT a programmatic scroll, it's a user scroll - allow it freely
++                if (!isProgrammaticScroll) {
++                    isUserScrollingCalendar.current = true;
++                    // Reset flag after scroll completes
++                    setTimeout(() => {
++                        isUserScrollingCalendar.current = false;
++                        lastProgrammaticScrollDate.current = null;
++                    }, 500);
++                    
++                    // User is manually scrolling - allow them to go to any month
++                    // Just update openHeight and continue normally
++                    setTimeout(() => {
++                        const _numberOfWeeks = getNumberOfWeeksInMonth(newDate.dateString);
++                        if (_numberOfWeeks !== numberOfWeeks.current) {
++                            numberOfWeeks.current = _numberOfWeeks;
++                            openHeight.current = getOpenHeight();
++                            if (isOpen) {
++                                bounceToPosition(openHeight.current);
++                            }
++                        }
++                    }, 0);
++                    return; // Exit early - don't interfere with user scrolling
++                } else {
++                    // Reset programmatic scroll flag
++                    lastProgrammaticScrollDate.current = null;
+                 }
++                
++                // Only reach here for programmatic scrolls
+                 // updating openHeight
+                 setTimeout(() => {
+                     // to wait for setDate() call in horizontal scroll (scrollPage())
+@@ -372,7 +461,7 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+                 }, 0);
+             }
+         }
+-    }, 100, { trailing: true, leading: false }), [date, scrollPage]);
++    }, 100, { trailing: true, leading: false }), [date, scrollPage, ready]);
+     /** Renders */
+     const _renderArrow = useCallback((direction) => {
+         if (isFunction(renderArrow)) {
+@@ -410,6 +499,9 @@ const ExpandableCalendar = forwardRef((props, ref) => {
+     const renderCalendarList = () => {
+         return (<CalendarList testID={`${testID}.calendarList`} horizontal={horizontal} firstDay={firstDay} calendarStyle={calendarStyle} onHeaderLayout={onHeaderLayout} {...others} current={date} theme={themeObject} ref={calendarList} onDayPress={_onDayPress} onVisibleMonthsChange={onVisibleMonthsChange} pagingEnabled scrollEnabled={isOpen} hideArrows={shouldHideArrows} onPressArrowLeft={_onPressArrowLeft} onPressArrowRight={_onPressArrowRight} hideExtraDays={!horizontal && isOpen} renderArrow={_renderArrow} staticHeader numberOfDays={numberOfDays} headerStyle={_headerStyle} timelineLeftInset={timelineLeftInset} context={_context}/>);
+     };
++    if (!ready) {
++        return null;
++    }
+     return (<View testID={testID} style={containerStyle}>
+       {screenReaderEnabled ? (<Calendar testID={`${testID}.calendarAccessible`} {...others} theme={themeObject} onHeaderLayout={onHeaderLayout} onDayPress={_onDayPress} hideExtraDays renderArrow={_renderArrow}/>) : (<Animated.View testID={`${testID}.expandableContainer`} ref={wrapper} style={wrapperStyle} {...panResponder.panHandlers}>
+           {renderCalendarList()}

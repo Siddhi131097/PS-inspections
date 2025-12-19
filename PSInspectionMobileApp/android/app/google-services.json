@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "680364413299",
+    "project_id": "psinspection-b90ab",
+    "storage_bucket": "psinspection-b90ab.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:680364413299:android:87f11b312daa7d2d963506",
+        "android_client_info": {
+          "package_name": "com.psinspection"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDrdOq5wy_AOGWoNyPA1vV6j2ITfBRHpA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

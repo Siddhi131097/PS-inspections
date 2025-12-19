@@ -1,0 +1,13 @@
+{
+  "branch_key": "key_live_isAc0oPZ8wPxYHE3XzVuqbmksAc36MYv",
+  "branch_key_test": "key_test_cuzlZjRX2zSu7NA24sVDMcjarEj27V2T",
+  "uri_scheme": "https",
+  "link_domain": "psinspection-live.app.link",
+  "branch_app": {
+    "name": "PSInspection",
+    "description": "We make sustainable energy simple and efficient for businesses.",
+    "bundle_id": "com.psinspection",
+    "android_package_name": "com.psinspection",
+    "deferInitForPluginRuntime": true
+  }
+}

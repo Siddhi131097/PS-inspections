@@ -1,0 +1,42 @@
+diff --git a/node_modules/react-native/scripts/codegen/generate-artifacts-executor.js b/node_modules/react-native/scripts/codegen/generate-artifacts-executor.js
+index 480bc8c..54058ec 100644
+--- a/node_modules/react-native/scripts/codegen/generate-artifacts-executor.js
++++ b/node_modules/react-native/scripts/codegen/generate-artifacts-executor.js
+@@ -740,7 +740,14 @@ function generateRCTThirdPartyComponents(libraries, outputDir) {
+     .flatMap(library => {
+       const components = componentsInLibraries[library];
+       return components.map(({componentName, className}) => {
+-        return `\t\t@"${componentName}": NSClassFromString(@"${className}"), // ${library}`;
++        return `\t\t{\n` +
++          `\t\t  Class componentClass = NSClassFromString(@"${className}");\n` +
++          `\t\t  if (componentClass != Nil) {\n` +
++          `\t\t    mutableComponents[@"${componentName}"] = componentClass;\n` +
++          `\t\t  } else {\n` +
++          `\t\t    NSLog(@"[RCTThirdPartyComponentsProvider] ⚠️ Skipping component '${componentName}' from ${library} because class '%@' was not found.", @"${className}");\n` +
++          `\t\t  }\n` +
++          `\t\t}`;
+       });
+     })
+     .join('\n');
+diff --git a/node_modules/react-native/scripts/codegen/templates/RCTThirdPartyComponentsProviderMM.template b/node_modules/react-native/scripts/codegen/templates/RCTThirdPartyComponentsProviderMM.template
+index 34f84bc..ffcd939 100644
+--- a/node_modules/react-native/scripts/codegen/templates/RCTThirdPartyComponentsProviderMM.template
++++ b/node_modules/react-native/scripts/codegen/templates/RCTThirdPartyComponentsProviderMM.template
+@@ -15,9 +15,15 @@
+ 
+ + (NSDictionary<NSString *, Class<RCTComponentViewProtocol>> *)thirdPartyFabricComponents
+ {
+-  return @{
++  static NSDictionary<NSString *, Class<RCTComponentViewProtocol>> *components;
++  static dispatch_once_t onceToken;
++  dispatch_once(&onceToken, ^{
++    NSMutableDictionary<NSString *, Class<RCTComponentViewProtocol>> *mutableComponents = [NSMutableDictionary new];
+ {thirdPartyComponentsMapping}
+-  };
++    components = [mutableComponents copy];
++  });
++
++  return components ?: @{};
+ }
+ 
+ @end

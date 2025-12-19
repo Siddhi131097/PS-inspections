@@ -1,0 +1,61 @@
+{
+  "migIndex": 1,
+  "data": [
+    {
+      "path": "app/assets/fonts/CenturyGothicPaneuropeanBlack.ttf",
+      "sha1": "35db50989411f463c2e97f1772d6ebe7e27900b7"
+    },
+    {
+      "path": "app/assets/fonts/CenturyGothicPaneuropeanBold.ttf",
+      "sha1": "babb8b9ab2937f5144c857e07353a4fa9e61410f"
+    },
+    {
+      "path": "app/assets/fonts/CenturyGothicPaneuropeanExtraBold.ttf",
+      "sha1": "af1b5c55a8258fdf32932e89ccb5306586d0a663"
+    },
+    {
+      "path": "app/assets/fonts/CenturyGothicPaneuropeanLight.ttf",
+      "sha1": "cedca0138abc5adce11a3c964e29e47794bcb0d9"
+    },
+    {
+      "path": "app/assets/fonts/CenturyGothicPaneuropeanRegular.ttf",
+      "sha1": "50a3f2ef479f7690b25473ebf342d9fd75b54cb5"
+    },
+    {
+      "path": "app/assets/fonts/CenturyGothicPaneuropeanSemiBold.ttf",
+      "sha1": "d30c2e66b2c742ad47c73a385c71000733ee584c"
+    },
+    {
+      "path": "app/assets/fonts/CenturyGothicPaneuropeanThin.ttf",
+      "sha1": "9a3bbb1be891add2bc8eaaad584167c2a8d03bf8"
+    },
+    {
+      "path": "app/assets/fonts/TTCommonsProTrialBold.ttf",
+      "sha1": "82707359a3d5aa8506dd31f10c6ba1eb820b63aa"
+    },
+    {
+      "path": "app/assets/fonts/TTCommonsProTrialLight.ttf",
+      "sha1": "ff315bb92a741ee1bc231427a5be74f2aecdd641"
+    },
+    {
+      "path": "app/assets/fonts/TTCommonsProTrialMedium.ttf",
+      "sha1": "e25c4e6818d9bd9ff02b015f5e7799512e774091"
+    },
+    {
+      "path": "app/assets/fonts/TTCommonsProTrialNormal.ttf",
+      "sha1": "bdd83def09d46ddc7f59665c183986be39a9d36e"
+    },
+    {
+      "path": "app/assets/fonts/TTCommonsProTrialRegular.ttf",
+      "sha1": "655e68bc157e62d4e4e06aeec63206e28f3ec797"
+    },
+    {
+      "path": "app/assets/fonts/TTCommonsProTrialSemiBold.ttf",
+      "sha1": "60e41e769a052106595843ed4bcaff4baa715a31"
+    },
+    {
+      "path": "app/assets/fonts/TTCommonsProTrialThin.ttf",
+      "sha1": "17646f8800496d82b9cec307e669d0e58a3007b8"
+    }
+  ]
+}
